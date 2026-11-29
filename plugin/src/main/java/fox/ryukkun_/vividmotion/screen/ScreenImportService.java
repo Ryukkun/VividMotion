@@ -19,7 +19,6 @@ import fox.ryukkun_.vividmotion.storage.FrameChunkWriter;
 import fox.ryukkun_.vividmotion.storage.MapIdPool;
 import fox.ryukkun_.vividmotion.storage.MetadataStore;
 import fox.ryukkun_.vividmotion.storage.ScreenMetadata;
-import org.apache.commons.io.FileUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.World;
@@ -29,11 +28,13 @@ import org.bukkit.map.MapRenderer;
 import org.bukkit.map.MapView;
 import org.bukkit.plugin.Plugin;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -295,8 +296,19 @@ public class ScreenImportService {
             return false;
         }
         mapIdPool.release(removed.getMetadata().mapIds);
-        FileUtils.deleteDirectory(removed.getDirectory().toFile());
+        deleteDirectoryRecursively(removed.getDirectory());
         return true;
+    }
+
+    private static void deleteDirectoryRecursively(Path dir) throws IOException {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder())
+                    .map(Path::toFile)
+                    .forEach(File::delete);
+        }
     }
 
     public void shutdown() {

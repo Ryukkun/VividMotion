@@ -1,5 +1,5 @@
 name: VividMotion
-version: '${plugin.version}'
+version: '${version}'
 main: fox.ryukkun_.vividmotion.VividMotion
 
 commands:

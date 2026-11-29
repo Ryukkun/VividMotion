@@ -20,6 +20,7 @@ out/
 
 # Package Files #
 *.jar
+!gradle/wrapper/gradle-wrapper.jar
 *.war
 *.nar
 *.ear
@@ -112,3 +113,6 @@ buildNumber.properties
 
 # Common working directory
 run/
+.gradle/
+build/
+*/build/
