@@ -10,3 +10,7 @@ mapEncode: 誤差拡散
 # background Color
 # Black = 119, Invisible = 0, white = 34
 backgroundColor: 0
+
+# 外部 FFmpeg / FFprobe のコマンド名または実行ファイルパス
+ffmpegPath: ffmpeg
+ffprobePath: ffprobe

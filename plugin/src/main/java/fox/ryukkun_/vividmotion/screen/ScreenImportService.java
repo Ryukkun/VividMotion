@@ -28,9 +28,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.map.MapRenderer;
 import org.bukkit.map.MapView;
 import org.bukkit.plugin.Plugin;
-import org.bytedeco.javacv.Frame;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -120,16 +120,16 @@ public class ScreenImportService {
         importExecutor.submit(() -> {
             FFmpegMediaSource source = null;
             try {
-                source = FFmpegMediaSource.open(input);
+                final double targetFps = config.getFps();
+                final EncodeType encodeType = config.getEncodeType();
+                final byte bgColor = config.getBackgroundColor();
+                source = FFmpegMediaSource.open(input, targetFps, config.getFfmpegPath(), config.getFfprobePath());
                 final FFmpegMediaSource openedSource = source;
                 final int width = openedSource.getWidth();
                 final int height = openedSource.getHeight();
                 final double videoFps = openedSource.getFrameRate();
                 final int mapWidth = (width + 127) / 128;
                 final int mapHeight = (height + 127) / 128;
-                final double targetFps = config.getFps();
-                final EncodeType encodeType = config.getEncodeType();
-                final byte bgColor = config.getBackgroundColor();
                 final Path screenDir = mapDataRoot.resolve(name);
 
                 CompletableFuture<Screen> screenFuture = new CompletableFuture<>();
@@ -178,9 +178,6 @@ public class ScreenImportService {
         ScreenMetadata meta = screen.getMetadata();
         ColorPaletteLut lut = lutFuture.join();
         double videoFps = source.getFrameRate();
-        double targetInterval = 1.0 / targetFps;
-        double videoInterval = 1.0 / videoFps;
-        double framePointer = 0.0;
         int frameCount = 0;
         long lastProgressNotify = 0L;
         int estimatedTotal = source.getEstimatedTotalFrames();
@@ -188,16 +185,12 @@ public class ScreenImportService {
         try (FFmpegMediaSource autoCloseSource = source;
              FrameChunkWriter writer = new FrameChunkWriter(screen.getDirectory())) {
             while (screen.isActive() && plugin.isEnabled()) {
-                Frame frame = autoCloseSource.readFrame();
+                ByteBuffer frame = autoCloseSource.readFrame();
                 if (frame == null) {
                     break;
                 }
-                framePointer += videoInterval;
-                if (targetFps < videoFps && framePointer <= frameCount * targetInterval) {
-                    continue;
-                }
 
-                byte[] encoded = MediaEncoder.encode(frame, encodeType, lut);
+                byte[] encoded = MediaEncoder.encode(frame, meta.width, meta.height, encodeType, lut);
                 byte[][] tiles = MapTileSplitter.split(
                         encoded, meta.width, meta.height, meta.mapWidth, meta.mapHeight, meta.backgroundColor
                 );
@@ -212,7 +205,7 @@ public class ScreenImportService {
                 }
             }
         } catch (IOException e) {
-            MCLogger.syncSendMessage(plugin, requester, MCLogger.Level.Error, "変換データの保存に失敗しました: " + e.getMessage());
+            MCLogger.syncSendMessage(plugin, requester, MCLogger.Level.Error, "変換データの保存・読み込みに失敗しました: " + e.getMessage());
             return;
         }
 

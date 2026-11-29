@@ -11,6 +11,7 @@ import fox.ryukkun_.vividmotion.listener.ScreenInteractListener;
 import fox.ryukkun_.vividmotion.listener.ScreenItemSelectListener;
 import fox.ryukkun_.vividmotion.listener.ScreenPlacementListener;
 import fox.ryukkun_.vividmotion.media.ColorPaletteLut;
+import fox.ryukkun_.vividmotion.media.FFmpegMediaSource;
 import fox.ryukkun_.vividmotion.platform.MCVersion;
 import fox.ryukkun_.vividmotion.playback.PlaybackScheduler;
 import fox.ryukkun_.vividmotion.playback.ViewerTracker;
@@ -81,6 +82,19 @@ public final class VividMotion extends JavaPlugin {
 
         registerCommand("screen", new ScreenCommand(registry, importService, placementService));
         registerCommand("vividmotion", new VividMotionCommand(config, viewerTracker, lutFuture));
+
+        CompletableFuture.runAsync(() -> checkExternalFfmpeg(config));
+    }
+
+    private void checkExternalFfmpeg(PluginConfig config) {
+        String ffmpeg = config.getFfmpegPath();
+        String ffprobe = config.getFfprobePath();
+        if (!FFmpegMediaSource.isExecutableAvailable(ffmpeg)) {
+            getLogger().warning("外部 ffmpeg が見つかりませんでした (" + ffmpeg + ")。PATH を通すか config.yml の ffmpegPath を設定してください。");
+        }
+        if (!FFmpegMediaSource.isExecutableAvailable(ffprobe)) {
+            getLogger().warning("外部 ffprobe が見つかりませんでした (" + ffprobe + ")。PATH を通すか config.yml の ffprobePath を設定してください。");
+        }
     }
 
     @Override
