@@ -1,11 +1,14 @@
 # 0~20
 fps: 10
 
-# [誤差拡散.Mk3, 誤差拡散, 近似]
-# 誤差拡散.Mk3 : 早い、縦の線が生成されやすい
-# 誤差拡散     : ちょい遅い、線は生成されない
-# 近似        : 早い。表現できる色が減るが、通信量がまあまあ減る。
-mapEncode: 誤差拡散
+# [bayer, sierra_lite, floyd_steinberg, sierra, heckbert, none]
+# bayer           : 最速・フレーム間で背景が揺れず通信量最小（初期設定）
+# sierra_lite     : 高速＆自然な誤差拡散
+# floyd_steinberg : 滑らかなグラデーション向けの定番誤差拡散
+# sierra          : 2行誤差拡散（高品質）
+# heckbert        : 軽量な誤差拡散
+# none            : ディザなし（最近傍近似）
+mapEncode: bayer
 
 # background Color
 # Black = 119, Invisible = 0, white = 34

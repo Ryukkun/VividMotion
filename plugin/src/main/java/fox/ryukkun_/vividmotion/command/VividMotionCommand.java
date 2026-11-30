@@ -1,8 +1,8 @@
 package fox.ryukkun_.vividmotion.command;
 
 import fox.ryukkun_.vividmotion.config.PluginConfig;
-import fox.ryukkun_.vividmotion.media.ColorPaletteLut;
 import fox.ryukkun_.vividmotion.media.EncodeType;
+import fox.ryukkun_.vividmotion.media.MinecraftPalette;
 import fox.ryukkun_.vividmotion.platform.MCLogger;
 import fox.ryukkun_.vividmotion.playback.ViewerTracker;
 import org.bukkit.command.CommandSender;
@@ -12,21 +12,20 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 public class VividMotionCommand extends SubCommandRouter {
     private final PluginConfig config;
     private final ViewerTracker viewerTracker;
-    private final CompletableFuture<ColorPaletteLut> lutFuture;
+    private final MinecraftPalette palette;
 
     public VividMotionCommand(
             PluginConfig config,
             ViewerTracker viewerTracker,
-            CompletableFuture<ColorPaletteLut> lutFuture
+            MinecraftPalette palette
     ) {
         this.config = config;
         this.viewerTracker = viewerTracker;
-        this.lutFuture = lutFuture;
+        this.palette = palette;
 
         register("fps", new FpsCommand());
         register("map-encode", new MapEncodeCommand());
@@ -73,7 +72,7 @@ public class VividMotionCommand extends SubCommandRouter {
     private class MapEncodeCommand implements SubCommand {
         @Override
         public String usage() {
-            return "map-encode <誤差拡散|誤差拡散.Mk3|近似>";
+            return "map-encode <bayer|sierra_lite|floyd_steinberg|sierra|heckbert|none>";
         }
 
         @Override
@@ -152,7 +151,7 @@ public class VividMotionCommand extends SubCommandRouter {
                     MCLogger.sendMessage(sender, MCLogger.Level.Error, "使い方: /" + rootLabel + " " + usage());
                     return true;
                 }
-                byte mapColor = lutFuture.join().findNearestMapColor(r, g, b);
+                byte mapColor = palette.findNearestMapColor(r, g, b);
                 config.setBackgroundColor(mapColor);
                 MCLogger.sendMessage(sender, MCLogger.Level.Success,
                         String.format("背景色を RGB(%d, %d, %d) -> パレットID %d に設定しました。", r, g, b, Byte.toUnsignedInt(mapColor)));

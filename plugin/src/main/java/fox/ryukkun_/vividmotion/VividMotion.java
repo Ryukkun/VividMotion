@@ -10,8 +10,8 @@ import fox.ryukkun_.vividmotion.listener.ScreenBreakListener;
 import fox.ryukkun_.vividmotion.listener.ScreenInteractListener;
 import fox.ryukkun_.vividmotion.listener.ScreenItemSelectListener;
 import fox.ryukkun_.vividmotion.listener.ScreenPlacementListener;
-import fox.ryukkun_.vividmotion.media.ColorPaletteLut;
 import fox.ryukkun_.vividmotion.media.FFmpegMediaSource;
+import fox.ryukkun_.vividmotion.media.MinecraftPalette;
 import fox.ryukkun_.vividmotion.platform.MCVersion;
 import fox.ryukkun_.vividmotion.playback.PlaybackScheduler;
 import fox.ryukkun_.vividmotion.playback.ViewerTracker;
@@ -46,13 +46,20 @@ public final class VividMotion extends JavaPlugin {
 
         PluginConfig config = new PluginConfig(this);
         Path mapDataRoot = getDataFolder().toPath().resolve("MapData");
+        Path palettePng = getDataFolder().toPath().resolve("palette.png");
         try {
             Files.createDirectories(mapDataRoot);
         } catch (IOException e) {
             getLogger().warning("Failed to create MapData directory: " + e.getMessage());
         }
 
-        CompletableFuture<ColorPaletteLut> lutFuture = ColorPaletteLut.createDefaultAsync();
+        MinecraftPalette palette = MinecraftPalette.loadFromBukkit();
+        try {
+            palette.writePalettePng(palettePng);
+        } catch (IOException e) {
+            getLogger().warning("Failed to write palette.png: " + e.getMessage());
+        }
+
         MapGetter mapGetter = createMapGetter();
         this.registry = new ScreenRegistry();
         this.metadataStore = new MetadataStore();
@@ -68,7 +75,7 @@ public final class VividMotion extends JavaPlugin {
         ScreenPlacementService placementService = new ScreenPlacementService(this);
         this.importService = new ScreenImportService(
                 this, mapDataRoot, config, mapGetter, registry,
-                metadataStore, mapIdPool, viewerTracker, playbackScheduler, lutFuture
+                metadataStore, mapIdPool, viewerTracker, playbackScheduler, palettePng, palette
         );
         this.importService.loadExistingScreens();
 
@@ -81,7 +88,7 @@ public final class VividMotion extends JavaPlugin {
         }
 
         registerCommand("screen", new ScreenCommand(registry, importService, placementService));
-        registerCommand("vividmotion", new VividMotionCommand(config, viewerTracker, lutFuture));
+        registerCommand("vividmotion", new VividMotionCommand(config, viewerTracker, palette));
 
         CompletableFuture.runAsync(() -> checkExternalFfmpeg(config));
     }

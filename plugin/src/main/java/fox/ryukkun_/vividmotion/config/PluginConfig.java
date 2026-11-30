@@ -9,7 +9,7 @@ import java.nio.file.Paths;
 
 public class PluginConfig {
     private static final double DEFAULT_FPS = 10.0;
-    private static final EncodeType DEFAULT_ENCODE = EncodeType.EDM_Mk3;
+    private static final EncodeType DEFAULT_ENCODE = EncodeType.BAYER;
     private static final byte DEFAULT_BACKGROUND = 0;
     private static final String DEFAULT_FFMPEG_PATH = "ffmpeg";
     private static final String DEFAULT_FFPROBE_PATH = "ffprobe";

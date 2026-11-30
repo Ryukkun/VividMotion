@@ -5,18 +5,27 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 public enum EncodeType {
-    EDM("誤差拡散"),
-    EDM_Mk3("誤差拡散.Mk3"),
-    NEAREST("近似");
+    BAYER("bayer", "dither=bayer:bayer_scale=3"),
+    SIERRA_LITE("sierra_lite", "dither=sierra2_4a"),
+    FLOYD_STEINBERG("floyd_steinberg", "dither=floyd_steinberg"),
+    SIERRA("sierra", "dither=sierra2"),
+    HECKBERT("heckbert", "dither=heckbert"),
+    NONE("none", "dither=none");
 
     private final String displayName;
+    private final String paletteuseArgs;
 
-    EncodeType(String displayName) {
+    EncodeType(String displayName, String paletteuseArgs) {
         this.displayName = displayName;
+        this.paletteuseArgs = paletteuseArgs;
     }
 
     public String getDisplayName() {
         return displayName;
+    }
+
+    public String getPaletteuseArgs() {
+        return paletteuseArgs;
     }
 
     public static EncodeType fromString(String value) {

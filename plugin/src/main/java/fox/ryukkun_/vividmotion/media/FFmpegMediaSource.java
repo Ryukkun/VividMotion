@@ -5,17 +5,20 @@ import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
- * Decodes media inputs into raw ABGR frames by spawning an external {@code ffmpeg} process.
+ * Decodes and dithers media inputs directly into Minecraft map palette indices
+ * by running an external {@code ffmpeg} process with {@code paletteuse} and {@code pal8} rawvideo output.
  */
 public class FFmpegMediaSource implements AutoCloseable {
+    public static final int PAL8_TRAILING_PALETTE_BYTES = 256 * 4;
     private static final Pattern URL_PATTERN = Pattern.compile("^https?://.+");
 
     private final Process process;
@@ -27,8 +30,11 @@ public class FFmpegMediaSource implements AutoCloseable {
     private final double frameRate;
     private final int estimatedTotalFrames;
     private final byte[] frameBytes;
+    private final byte[] trailingPaletteBytes = new byte[PAL8_TRAILING_PALETTE_BYTES];
+    private final MinecraftPalette minecraftPalette;
+    private byte[] indexRemapTable;
 
-    private FFmpegMediaSource(Process process, FFprobeResult probe, double outputFrameRate) {
+    private FFmpegMediaSource(Process process, FFprobeResult probe, double outputFrameRate, MinecraftPalette minecraftPalette) {
         this.process = process;
         this.stdout = process.getInputStream();
         this.stderrBuffer = new ByteArrayOutputStream();
@@ -40,12 +46,16 @@ public class FFmpegMediaSource implements AutoCloseable {
         this.height = probe.height;
         this.frameRate = outputFrameRate;
         this.estimatedTotalFrames = probe.estimatedTotalFrames;
-        this.frameBytes = new byte[width * height * 4];
+        this.frameBytes = new byte[width * height];
+        this.minecraftPalette = minecraftPalette;
     }
 
     public static FFmpegMediaSource open(
             String rawInput,
             double targetFps,
+            EncodeType encodeType,
+            Path palettePng,
+            MinecraftPalette minecraftPalette,
             String ffmpegPath,
             String ffprobePath
     ) throws IOException {
@@ -55,6 +65,10 @@ public class FFmpegMediaSource implements AutoCloseable {
         boolean applyFpsFilter = !probe.stillImage && targetFps > 0.0 && targetFps < probe.frameRate;
         double outputFps = applyFpsFilter ? targetFps : probe.frameRate;
 
+        String videoFilter = applyFpsFilter
+                ? String.format(Locale.US, "[0:v]fps=%.4f,format=rgba[v];[v][1:v]paletteuse=%s", targetFps, encodeType.getPaletteuseArgs())
+                : String.format(Locale.US, "[0:v]format=rgba[v];[v][1:v]paletteuse=%s", encodeType.getPaletteuseArgs());
+
         List<String> cmd = new ArrayList<>();
         cmd.add(ffmpegPath);
         cmd.add("-hide_banner");
@@ -62,14 +76,14 @@ public class FFmpegMediaSource implements AutoCloseable {
         cmd.add("error");
         cmd.add("-i");
         cmd.add(normalized);
-        if (applyFpsFilter) {
-            cmd.add("-vf");
-            cmd.add(String.format(Locale.US, "fps=%.4f", targetFps));
-        }
+        cmd.add("-i");
+        cmd.add(palettePng.toAbsolutePath().toString());
+        cmd.add("-filter_complex");
+        cmd.add(videoFilter);
         cmd.add("-f");
         cmd.add("rawvideo");
         cmd.add("-pix_fmt");
-        cmd.add("abgr");
+        cmd.add("pal8");
         cmd.add("pipe:1");
 
         Process process;
@@ -78,7 +92,7 @@ public class FFmpegMediaSource implements AutoCloseable {
         } catch (IOException e) {
             throw new IOException("ffmpeg を起動できませんでした (" + ffmpegPath + "): " + e.getMessage(), e);
         }
-        return new FFmpegMediaSource(process, probe, outputFps);
+        return new FFmpegMediaSource(process, probe, outputFps, minecraftPalette);
     }
 
     public static String normalizeInput(String rawInput) {
@@ -130,26 +144,43 @@ public class FFmpegMediaSource implements AutoCloseable {
         return estimatedTotalFrames;
     }
 
-    /** Reads the next ABGR frame, or returns {@code null} on normal EOF. */
-    public ByteBuffer readFrame() throws IOException {
-        if (!readExactFrame(stdout, frameBytes)) {
+    /** Reads the next pal8 frame and remaps FFmpeg palette indices to Minecraft map bytes, or {@code null} on EOF. */
+    public byte[] readFrame() throws IOException {
+        if (!readPal8Frame(stdout, frameBytes, trailingPaletteBytes)) {
             checkProcessExit();
             return null;
         }
-        return ByteBuffer.wrap(frameBytes);
+        if (indexRemapTable == null) {
+            indexRemapTable = minecraftPalette.buildRemapTable(trailingPaletteBytes);
+        }
+        byte[] mapped = new byte[frameBytes.length];
+        for (int i = 0; i < frameBytes.length; i++) {
+            mapped[i] = indexRemapTable[frameBytes[i] & 0xff];
+        }
+        return mapped;
     }
 
-    static boolean readExactFrame(InputStream in, byte[] dst) throws IOException {
+    static boolean readPal8Frame(InputStream in, byte[] pixelDst, byte[] paletteDst) throws IOException {
         int offset = 0;
-        while (offset < dst.length) {
-            int read = in.read(dst, offset, dst.length - offset);
+        while (offset < pixelDst.length) {
+            int read = in.read(pixelDst, offset, pixelDst.length - offset);
             if (read < 0) {
                 if (offset == 0) {
                     return false;
                 }
-                throw new EOFException("Unexpected truncated frame (" + offset + "/" + dst.length + " bytes).");
+                throw new EOFException("Unexpected truncated pal8 frame (" + offset + "/" + pixelDst.length + " bytes).");
             }
             offset += read;
+        }
+
+        // FFmpeg rawvideo pal8 appends a 256-entry BGRA palette (1024 bytes) after each frame's pixels.
+        int palOffset = 0;
+        while (palOffset < paletteDst.length) {
+            int read = in.read(paletteDst, palOffset, paletteDst.length - palOffset);
+            if (read < 0) {
+                throw new EOFException("Unexpected EOF while reading pal8 trailing palette (" + palOffset + "/" + paletteDst.length + " bytes).");
+            }
+            palOffset += read;
         }
         return true;
     }

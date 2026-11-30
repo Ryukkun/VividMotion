@@ -3,11 +3,10 @@ package fox.ryukkun_.vividmotion.screen;
 import fox.ryukkun_.MapGetter;
 import fox.ryukkun_.MapPacket;
 import fox.ryukkun_.vividmotion.config.PluginConfig;
-import fox.ryukkun_.vividmotion.media.ColorPaletteLut;
 import fox.ryukkun_.vividmotion.media.EncodeType;
 import fox.ryukkun_.vividmotion.media.FFmpegMediaSource;
 import fox.ryukkun_.vividmotion.media.MapTileSplitter;
-import fox.ryukkun_.vividmotion.media.MediaEncoder;
+import fox.ryukkun_.vividmotion.media.MinecraftPalette;
 import fox.ryukkun_.vividmotion.platform.MCLogger;
 import fox.ryukkun_.vividmotion.platform.MapManager;
 import fox.ryukkun_.vividmotion.platform.PacketSender;
@@ -30,7 +29,6 @@ import org.bukkit.plugin.Plugin;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -54,7 +52,8 @@ public class ScreenImportService {
     private final MapIdPool mapIdPool;
     private final ViewerTracker viewerTracker;
     private final PlaybackScheduler playbackScheduler;
-    private final CompletableFuture<ColorPaletteLut> lutFuture;
+    private final Path palettePng;
+    private final MinecraftPalette palette;
     private final ExecutorService importExecutor;
 
     public ScreenImportService(
@@ -67,7 +66,8 @@ public class ScreenImportService {
             MapIdPool mapIdPool,
             ViewerTracker viewerTracker,
             PlaybackScheduler playbackScheduler,
-            CompletableFuture<ColorPaletteLut> lutFuture
+            Path palettePng,
+            MinecraftPalette palette
     ) {
         this.plugin = plugin;
         this.mapDataRoot = mapDataRoot;
@@ -78,7 +78,8 @@ public class ScreenImportService {
         this.mapIdPool = mapIdPool;
         this.viewerTracker = viewerTracker;
         this.playbackScheduler = playbackScheduler;
-        this.lutFuture = lutFuture;
+        this.palettePng = palettePng;
+        this.palette = palette;
         this.importExecutor = Executors.newCachedThreadPool(r -> {
             Thread t = new Thread(r, "VividMotion-Import");
             t.setDaemon(true);
@@ -124,7 +125,9 @@ public class ScreenImportService {
                 final double targetFps = config.getFps();
                 final EncodeType encodeType = config.getEncodeType();
                 final byte bgColor = config.getBackgroundColor();
-                source = FFmpegMediaSource.open(input, targetFps, config.getFfmpegPath(), config.getFfprobePath());
+                source = FFmpegMediaSource.open(
+                        input, targetFps, encodeType, palettePng, palette, config.getFfmpegPath(), config.getFfprobePath()
+                );
                 final FFmpegMediaSource openedSource = source;
                 final int width = openedSource.getWidth();
                 final int height = openedSource.getHeight();
@@ -159,7 +162,7 @@ public class ScreenImportService {
                 });
 
                 Screen screen = screenFuture.join();
-                convertAndStore(screen, openedSource, targetFps, encodeType, requester);
+                convertAndStore(screen, openedSource, targetFps, requester);
             } catch (Exception e) {
                 MCLogger.syncSendMessage(plugin, requester, MCLogger.Level.Error, "読み込みに失敗しました: " + e.getMessage());
                 if (source != null) {
@@ -173,11 +176,9 @@ public class ScreenImportService {
             Screen screen,
             FFmpegMediaSource source,
             double targetFps,
-            EncodeType encodeType,
             CommandSender requester
     ) {
         ScreenMetadata meta = screen.getMetadata();
-        ColorPaletteLut lut = lutFuture.join();
         double videoFps = source.getFrameRate();
         int frameCount = 0;
         long lastProgressNotify = 0L;
@@ -186,12 +187,11 @@ public class ScreenImportService {
         try (FFmpegMediaSource autoCloseSource = source;
              FrameChunkWriter writer = new FrameChunkWriter(screen.getDirectory())) {
             while (screen.isActive() && plugin.isEnabled()) {
-                ByteBuffer frame = autoCloseSource.readFrame();
-                if (frame == null) {
+                byte[] encoded = autoCloseSource.readFrame();
+                if (encoded == null) {
                     break;
                 }
 
-                byte[] encoded = MediaEncoder.encode(frame, meta.width, meta.height, encodeType, lut);
                 byte[][] tiles = MapTileSplitter.split(
                         encoded, meta.width, meta.height, meta.mapWidth, meta.mapHeight, meta.backgroundColor
                 );
