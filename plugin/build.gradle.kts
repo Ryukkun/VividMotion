@@ -1,13 +1,13 @@
 plugins {
     id("com.gradleup.shadow") version "9.0.0-beta12"
-    id("xyz.jpenilla.run-paper") version "2.3.1"
+    id("xyz.jpenilla.run-paper") version "3.1.0"
 }
 
 dependencies {
     compileOnly("org.spigotmc:spigot-api:1.12.2-R0.1-SNAPSHOT")
 
-    implementation("de.tr7zw:item-nbt-api:2.13.2")
-    implementation("org.xerial.snappy:snappy-java:1.1.10.5")
+    implementation("de.tr7zw:item-nbt-api:+")
+    implementation("org.xerial.snappy:snappy-java:+")
 
     implementation(project(":core-interface"))
     implementation(project(":bukkit_1_12_R1"))
@@ -52,9 +52,9 @@ tasks {
     }
 
     runServer {
-        minecraftVersion("1.20.6")
+        minecraftVersion("26.3")
         javaLauncher.set(project.javaToolchains.launcherFor {
-            languageVersion.set(JavaLanguageVersion.of(21))
+            languageVersion.set(JavaLanguageVersion.of(25))
         })
     }
 }

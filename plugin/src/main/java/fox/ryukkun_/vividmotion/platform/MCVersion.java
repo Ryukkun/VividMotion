@@ -34,9 +34,21 @@ public enum MCVersion {
     v1_21_2(1, 21, 2),
     v1_21_3(1, 21, 3),
     v1_21_4(1, 21, 4),
+    v1_21_5(1, 21, 5),
+    v1_21_6(1, 21, 6),
+    v1_21_7(1, 21, 7),
+    v1_21_8(1, 21, 8),
+    v1_21_9(1, 21, 9),
+    v1_21_10(1, 21, 10),
+    v1_21_11(1, 21, 11),
+    v26_1(26, 1, 0),
+    v26_2(26, 2, 0),
+    v26_3(26, 3, 0),
     unknown(100, 100, 100);
 
     private static volatile MCVersion ver;
+    private static volatile int currentNum = unknown.num;
+
     private final int major;
     private final int minor;
     private final int patch;
@@ -46,7 +58,11 @@ public enum MCVersion {
         this.major = major;
         this.minor = minor;
         this.patch = patch;
-        this.num = major * 10000 + minor * 100 + patch;
+        this.num = encodeVersion(major, minor, patch);
+    }
+
+    private static int encodeVersion(int major, int minor, int patch) {
+        return major * 10000 + minor * 100 + patch;
     }
 
     public int getMajor() {
@@ -72,17 +88,26 @@ public enum MCVersion {
         }
         final String[] craftBukkitVer = Bukkit.getServer().getClass().getPackage().getName().split("\\.");
         MCVersion ret = (craftBukkitVer.length >= 4) ? nameOf(craftBukkitVer[3]) : unknown;
+        int parsedNum = ret.num;
 
         try {
             if (ret == unknown) {
                 final String serverVer = Bukkit.getServer().getBukkitVersion().split("-")[0];
-                final List<Integer> serverVerNum = Arrays.stream(serverVer.split("\\."))
+                final List<Integer> nums = Arrays.stream(serverVer.split("\\."))
                         .map(Integer::valueOf)
                         .collect(Collectors.toList());
-                while (serverVerNum.size() < 3) {
-                    serverVerNum.add(0);
+                while (nums.size() < 3) {
+                    nums.add(0);
                 }
-                ret = nameOf(serverVerNum.get(0), serverVerNum.get(1), serverVerNum.get(2));
+                int maj = nums.get(0);
+                int min = nums.get(1);
+                int pat = nums.get(2);
+                parsedNum = encodeVersion(maj, min, pat);
+                ret = nameOf(maj, min, pat);
+                if (ret == unknown && maj >= 26) {
+                    // Match 26.1.2 -> v26_1 when patch is non-zero.
+                    ret = nameOf(maj, min, 0);
+                }
             }
         } catch (Exception e) {
             if (log != null) {
@@ -97,6 +122,7 @@ public enum MCVersion {
                 log.info("minecraft : " + ret.name() + " が検出されました。");
             }
         }
+        currentNum = parsedNum;
         ver = ret;
         return ret;
     }
@@ -127,15 +153,18 @@ public enum MCVersion {
     }
 
     public static boolean isOlderThan(MCVersion than) {
-        return current().num <= than.num;
+        current();
+        return currentNum <= than.num;
     }
 
     public static boolean isNewerThan(MCVersion than) {
-        return than.num <= current().num;
+        current();
+        return than.num <= currentNum;
     }
 
     public static boolean equal(MCVersion target) {
-        return current().num == target.num;
+        current();
+        return currentNum == target.num;
     }
 
     public static Class<?> nmsClass(String className) throws ClassNotFoundException {

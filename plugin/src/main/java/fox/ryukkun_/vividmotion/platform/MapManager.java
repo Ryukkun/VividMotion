@@ -16,12 +16,20 @@ public final class MapManager {
             worldMapF = craftMapViewClass.getDeclaredField("worldMap");
             worldMapF.setAccessible(true);
 
-            Class<?> worldMapClass = MCVersion.isNewerThan(MCVersion.v1_17_R1)
-                    ? Class.forName("net.minecraft.world.level.saveddata.maps.WorldMap")
-                    : MCVersion.nmsClass("WorldMap");
+            Class<?> worldMapClass = resolveWorldMapClass();
             colorF = Reflection.findField(worldMapClass, byte[].class);
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    private static Class<?> resolveWorldMapClass() throws ClassNotFoundException {
+        try {
+            return Class.forName("net.minecraft.world.level.saveddata.maps.MapItemSavedData");
+        } catch (ClassNotFoundException ignored) {
+            return MCVersion.isNewerThan(MCVersion.v1_17_R1)
+                    ? Class.forName("net.minecraft.world.level.saveddata.maps.WorldMap")
+                    : MCVersion.nmsClass("WorldMap");
         }
     }
 
