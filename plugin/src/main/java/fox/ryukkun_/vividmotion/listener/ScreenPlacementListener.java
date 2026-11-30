@@ -21,10 +21,13 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
 public class ScreenPlacementListener implements Listener {
+    private static final Method SET_VISIBLE_METHOD = findItemFrameBooleanMethod("setVisible");
+    private static final Method SET_FIXED_METHOD = findItemFrameBooleanMethod("setFixed");
     private final ScreenRegistry registry;
 
     public ScreenPlacementListener(ScreenRegistry registry) {
@@ -88,19 +91,39 @@ public class ScreenPlacementListener implements Listener {
                     spawned.add(frame);
                     applyRotation(frame, face.yaw, face.pitch);
                     frame.setItem(MapManager.getNewMapItemNBT(meta.mapIds[idx++]).toItemStack());
-
-                    NBTEntity frameNbt = new NBTEntity(frame);
-                    frameNbt.setByte("Invulnerable", (byte) 1);
-                    frameNbt.setByte("Invisible", (byte) 1);
-                    frameNbt.setByte("Fixed", (byte) 1);
+                    applyFrameProtection(frame);
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             MCLogger.sendMessage(player, MCLogger.Level.Error, "設置に失敗しました: " + e.getMessage());
             event.setCancelled(true);
             for (ItemFrame frame : spawned) {
                 frame.remove();
             }
+        }
+    }
+
+    private static void applyFrameProtection(ItemFrame frame) {
+        if (SET_VISIBLE_METHOD != null && SET_FIXED_METHOD != null) {
+            try {
+                frame.setInvulnerable(true);
+                SET_VISIBLE_METHOD.invoke(frame, false);
+                SET_FIXED_METHOD.invoke(frame, true);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        NBTEntity frameNbt = new NBTEntity(frame);
+        frameNbt.setByte("Invulnerable", (byte) 1);
+        frameNbt.setByte("Invisible", (byte) 1);
+        frameNbt.setByte("Fixed", (byte) 1);
+    }
+
+    private static Method findItemFrameBooleanMethod(String name) {
+        try {
+            return ItemFrame.class.getMethod(name, boolean.class);
+        } catch (NoSuchMethodException e) {
+            return null;
         }
     }
 
