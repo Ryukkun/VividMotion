@@ -34,7 +34,14 @@ public class FFmpegMediaSource implements AutoCloseable {
     private final MinecraftPalette minecraftPalette;
     private byte[] indexRemapTable;
 
-    private FFmpegMediaSource(Process process, FFprobeResult probe, double outputFrameRate, MinecraftPalette minecraftPalette) {
+    private FFmpegMediaSource(
+            Process process,
+            int width,
+            int height,
+            double outputFrameRate,
+            int estimatedTotalFrames,
+            MinecraftPalette minecraftPalette
+    ) {
         this.process = process;
         this.stdout = process.getInputStream();
         this.stderrBuffer = new ByteArrayOutputStream();
@@ -42,10 +49,10 @@ public class FFmpegMediaSource implements AutoCloseable {
         this.stderrThread.setDaemon(true);
         this.stderrThread.start();
 
-        this.width = probe.width;
-        this.height = probe.height;
+        this.width = width;
+        this.height = height;
         this.frameRate = outputFrameRate;
-        this.estimatedTotalFrames = probe.estimatedTotalFrames;
+        this.estimatedTotalFrames = estimatedTotalFrames;
         this.frameBytes = new byte[width * height];
         this.minecraftPalette = minecraftPalette;
     }
@@ -59,15 +66,61 @@ public class FFmpegMediaSource implements AutoCloseable {
             String ffmpegPath,
             String ffprobePath
     ) throws IOException {
+        return open(rawInput, targetFps, encodeType, palettePng, minecraftPalette, null, null, false, ffmpegPath, ffprobePath);
+    }
+
+    public static FFmpegMediaSource open(
+            String rawInput,
+            double targetFps,
+            EncodeType encodeType,
+            Path palettePng,
+            MinecraftPalette minecraftPalette,
+            Integer maxTileWidth,
+            Integer maxTileHeight,
+            boolean denoise,
+            String ffmpegPath,
+            String ffprobePath
+    ) throws IOException {
         String normalized = normalizeInput(rawInput);
         FFprobeResult probe = FFprobeRunner.probe(ffprobePath, normalized);
 
+        int outWidth = probe.width;
+        int outHeight = probe.height;
+        boolean resize = maxTileWidth != null && maxTileHeight != null && maxTileWidth > 0 && maxTileHeight > 0;
+        if (resize) {
+            int maxW = maxTileWidth * 128;
+            int maxH = maxTileHeight * 128;
+            double scale = Math.min((double) maxW / probe.width, (double) maxH / probe.height);
+            outWidth = Math.max(1, (int) Math.round(probe.width * scale));
+            outHeight = Math.max(1, (int) Math.round(probe.height * scale));
+        }
+
         boolean applyFpsFilter = !probe.stillImage && targetFps > 0.0 && targetFps < probe.frameRate;
         double outputFps = applyFpsFilter ? targetFps : probe.frameRate;
+        int estimatedOutFrames = (probe.estimatedTotalFrames > 0 && applyFpsFilter)
+                ? Math.max(1, (int) Math.round(probe.estimatedTotalFrames * (targetFps / probe.frameRate)))
+                : probe.estimatedTotalFrames;
 
-        String videoFilter = applyFpsFilter
-                ? String.format(Locale.US, "[0:v]fps=%.4f,format=rgba[v];[v][1:v]paletteuse=%s", targetFps, encodeType.getPaletteuseArgs())
-                : String.format(Locale.US, "[0:v]format=rgba[v];[v][1:v]paletteuse=%s", encodeType.getPaletteuseArgs());
+        StringBuilder filterChain = new StringBuilder("[0:v]");
+        boolean hasFilter = false;
+        if (applyFpsFilter) {
+            filterChain.append(String.format(Locale.US, "fps=%.4f", targetFps));
+            hasFilter = true;
+        }
+        if (resize) {
+            if (hasFilter) filterChain.append(',');
+            filterChain.append("scale=").append(outWidth).append(':').append(outHeight).append(":flags=lanczos");
+            hasFilter = true;
+        }
+        if (denoise && !probe.stillImage) {
+            if (hasFilter) filterChain.append(',');
+            filterChain.append("hqdn3d=1.5:1.5:3:3");
+            hasFilter = true;
+        }
+        if (hasFilter) {
+            filterChain.append(',');
+        }
+        filterChain.append("format=rgba[v];[v][1:v]paletteuse=").append(encodeType.getPaletteuseArgs());
 
         List<String> cmd = new ArrayList<>();
         cmd.add(ffmpegPath);
@@ -79,7 +132,7 @@ public class FFmpegMediaSource implements AutoCloseable {
         cmd.add("-i");
         cmd.add(palettePng.toAbsolutePath().toString());
         cmd.add("-filter_complex");
-        cmd.add(videoFilter);
+        cmd.add(filterChain.toString());
         cmd.add("-f");
         cmd.add("rawvideo");
         cmd.add("-pix_fmt");
@@ -92,7 +145,7 @@ public class FFmpegMediaSource implements AutoCloseable {
         } catch (IOException e) {
             throw new IOException("ffmpeg を起動できませんでした (" + ffmpegPath + "): " + e.getMessage(), e);
         }
-        return new FFmpegMediaSource(process, probe, outputFps, minecraftPalette);
+        return new FFmpegMediaSource(process, outWidth, outHeight, outputFps, estimatedOutFrames, minecraftPalette);
     }
 
     public static String normalizeInput(String rawInput) {

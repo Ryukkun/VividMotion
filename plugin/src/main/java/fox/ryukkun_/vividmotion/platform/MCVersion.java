@@ -93,9 +93,14 @@ public enum MCVersion {
         try {
             if (ret == unknown) {
                 final String serverVer = Bukkit.getServer().getBukkitVersion().split("-")[0];
-                final List<Integer> nums = Arrays.stream(serverVer.split("\\."))
-                        .map(Integer::valueOf)
-                        .collect(Collectors.toList());
+                final List<Integer> nums = new java.util.ArrayList<>();
+                for (String part : serverVer.split("\\.")) {
+                    if (part.matches("\\d+")) {
+                        nums.add(Integer.valueOf(part));
+                    } else {
+                        break;
+                    }
+                }
                 while (nums.size() < 3) {
                     nums.add(0);
                 }

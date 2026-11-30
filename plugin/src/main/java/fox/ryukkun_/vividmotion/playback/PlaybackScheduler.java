@@ -1,5 +1,6 @@
 package fox.ryukkun_.vividmotion.playback;
 
+import fox.ryukkun_.vividmotion.config.PluginConfig;
 import fox.ryukkun_.vividmotion.screen.Screen;
 import org.bukkit.plugin.Plugin;
 
@@ -11,12 +12,14 @@ import java.util.concurrent.TimeUnit;
 
 public class PlaybackScheduler {
     private final Plugin plugin;
+    private final PluginConfig config;
     private final ViewerTracker viewerTracker;
     private final ScheduledExecutorService executor;
     private final ConcurrentHashMap<String, ScheduledEntry> sessions = new ConcurrentHashMap<>();
 
-    public PlaybackScheduler(Plugin plugin, ViewerTracker viewerTracker) {
+    public PlaybackScheduler(Plugin plugin, PluginConfig config, ViewerTracker viewerTracker) {
         this.plugin = plugin;
+        this.config = config;
         this.viewerTracker = viewerTracker;
         int threads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
         this.executor = Executors.newScheduledThreadPool(threads, r -> {
@@ -30,7 +33,7 @@ public class PlaybackScheduler {
         stop(screen.getName());
         double fps = Math.max(0.1, screen.getMetadata().effectiveFrameRate());
         long periodMs = Math.max(10L, Math.round(1000.0 / fps));
-        PlaybackSession session = new PlaybackSession(plugin, screen, viewerTracker);
+        PlaybackSession session = new PlaybackSession(plugin, config, screen, viewerTracker);
         ScheduledFuture<?> future = executor.scheduleAtFixedRate(session::tick, 0L, periodMs, TimeUnit.MILLISECONDS);
         sessions.put(screen.getName(), new ScheduledEntry(session, future));
     }

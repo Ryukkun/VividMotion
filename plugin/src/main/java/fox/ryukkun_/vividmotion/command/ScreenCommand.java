@@ -19,8 +19,11 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ScreenCommand extends SubCommandRouter {
+    private static final Pattern TILE_SIZE_PATTERN = Pattern.compile("^(\\d+)x(\\d+)$", Pattern.CASE_INSENSITIVE);
     private final ScreenRegistry registry;
     private final ScreenImportService importService;
     private final ScreenPlacementService placementService;
@@ -54,22 +57,49 @@ public class ScreenCommand extends SubCommandRouter {
         return result;
     }
 
-    private static String joinInputArgs(String[] args, int startIndex) {
+    private static ParsedImportArgs parseImportArgs(String[] args, int startIndex) {
+        int endIndex = args.length;
+        Integer tileW = null;
+        Integer tileH = null;
         if (args.length - startIndex >= 2) {
-            return String.join(" ", Arrays.copyOfRange(args, startIndex, args.length));
+            Matcher m = TILE_SIZE_PATTERN.matcher(args[args.length - 1]);
+            if (m.matches()) {
+                int w = Integer.parseInt(m.group(1));
+                int h = Integer.parseInt(m.group(2));
+                if (w > 0 && h > 0) {
+                    tileW = w;
+                    tileH = h;
+                    endIndex = args.length - 1;
+                }
+            }
         }
-        return args[startIndex];
+        String input = (endIndex - startIndex >= 2)
+                ? String.join(" ", Arrays.copyOfRange(args, startIndex, endIndex))
+                : args[startIndex];
+        return new ParsedImportArgs(input, tileW, tileH);
+    }
+
+    private static final class ParsedImportArgs {
+        final String input;
+        final Integer tileWidth;
+        final Integer tileHeight;
+
+        ParsedImportArgs(String input, Integer tileWidth, Integer tileHeight) {
+            this.input = input;
+            this.tileWidth = tileWidth;
+            this.tileHeight = tileHeight;
+        }
     }
 
     private class CreateCommand implements SubCommand {
         @Override
         public String usage() {
-            return "create <name> <URL|Path>";
+            return "create <name> <URL|Path> [幅x高]";
         }
 
         @Override
         public String description() {
-            return "画像・動画から新しいスクリーンを作成";
+            return "画像・動画から新しいスクリーンを作成（例: 4x3 でリサイズ）";
         }
 
         @Override
@@ -92,8 +122,8 @@ public class ScreenCommand extends SubCommandRouter {
                 MCLogger.sendMessage(sender, MCLogger.Level.Error, "Player または CommandBlock から実行してください。");
                 return true;
             }
-            String input = joinInputArgs(args, 1);
-            importService.importAsync(name, input, world, sender, null);
+            ParsedImportArgs parsed = parseImportArgs(args, 1);
+            importService.importAsync(name, parsed.input, parsed.tileWidth, parsed.tileHeight, world, sender, null);
             return true;
         }
 
@@ -101,6 +131,9 @@ public class ScreenCommand extends SubCommandRouter {
         public List<String> tabComplete(CommandSender sender, String[] args) {
             if (args.length == 2) {
                 return Collections.singletonList("<URL|Path>");
+            }
+            if (args.length == 3) {
+                return Arrays.asList("2x2", "3x2", "4x3", "8x4");
             }
             return Collections.emptyList();
         }
@@ -115,7 +148,7 @@ public class ScreenCommand extends SubCommandRouter {
 
         @Override
         public String usage() {
-            return (placerItem ? "place" : "give") + " <name> [URL|Path]";
+            return (placerItem ? "place" : "give") + " <name> [URL|Path] [幅x高]";
         }
 
         @Override
@@ -162,8 +195,8 @@ public class ScreenCommand extends SubCommandRouter {
                 MCLogger.sendMessage(player, MCLogger.Level.Error, "スクリーン '" + name + "' は既に存在します。");
                 return true;
             }
-            String input = joinInputArgs(args, 1);
-            importService.importAsync(name, input, player.getWorld(), player, deliver);
+            ParsedImportArgs parsed = parseImportArgs(args, 1);
+            importService.importAsync(name, parsed.input, parsed.tileWidth, parsed.tileHeight, player.getWorld(), player, deliver);
             return true;
         }
 
@@ -174,6 +207,9 @@ public class ScreenCommand extends SubCommandRouter {
             }
             if (args.length == 2) {
                 return Collections.singletonList("<URL|Path>");
+            }
+            if (args.length == 3) {
+                return Arrays.asList("2x2", "3x2", "4x3", "8x4");
             }
             return Collections.emptyList();
         }

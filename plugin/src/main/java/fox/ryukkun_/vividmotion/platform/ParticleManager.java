@@ -28,7 +28,7 @@ public final class ParticleManager {
         locations.add(start);
         locations.add(finish);
 
-        double step = 0.3;
+        double step = 0.8;
         addAxisPoints(locations, start, finish, step,
                 Math.abs(start.getX() - finish.getX()) - step,
                 (start.getX() - finish.getX()) < 0 ? step : -step, 0, 0);
@@ -39,6 +39,10 @@ public final class ParticleManager {
                 Math.abs(start.getZ() - finish.getZ()) - step,
                 0, 0, (start.getZ() - finish.getZ()) < 0 ? step : -step);
 
+        spawnLocations(locations, player, particle, r, g, b);
+    }
+
+    private static void spawnLocations(List<Location> locations, Player player, Particle particle, int r, int g, int b) {
         try {
             if (particle == Particle.REDSTONE) {
                 for (Location l : locations) {

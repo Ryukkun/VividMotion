@@ -11,6 +11,8 @@ public class PluginConfig {
     private static final double DEFAULT_FPS = 10.0;
     private static final EncodeType DEFAULT_ENCODE = EncodeType.BAYER;
     private static final byte DEFAULT_BACKGROUND = 0;
+    private static final int DEFAULT_MIN_CHANGED_PIXELS = 4;
+    private static final boolean DEFAULT_DENOISE = false;
     private static final String DEFAULT_FFMPEG_PATH = "ffmpeg";
     private static final String DEFAULT_FFPROBE_PATH = "ffprobe";
 
@@ -64,6 +66,14 @@ public class PluginConfig {
     public void setBackgroundColor(byte color) {
         raw().set("backgroundColor", Byte.toUnsignedInt(color));
         save();
+    }
+
+    public int getMinChangedPixels() {
+        return Math.max(0, raw().getInt("minChangedPixels", DEFAULT_MIN_CHANGED_PIXELS));
+    }
+
+    public boolean isDenoiseEnabled() {
+        return raw().getBoolean("denoise", DEFAULT_DENOISE);
     }
 
     public String getFfmpegPath() {

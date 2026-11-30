@@ -5,6 +5,7 @@ import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapRenderer;
 import org.bukkit.map.MapView;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -28,7 +29,12 @@ public class ViewerTracker {
 
     /** Returns all player UUIDs actively viewing any tile in {@code mapIds}. */
     public Set<UUID> getActiveViewers(int[] mapIds) {
-        Set<UUID> viewers = new HashSet<>();
+        return getVisibleMapIdsByViewer(mapIds).keySet();
+    }
+
+    /** Returns a map of active viewer UUID -> set of visible map IDs from {@code mapIds}. */
+    public Map<UUID, Set<Integer>> getVisibleMapIdsByViewer(int[] mapIds) {
+        Map<UUID, Set<Integer>> result = new HashMap<>();
         long now = System.currentTimeMillis();
         for (int mapId : mapIds) {
             ConcurrentHashMap<UUID, Long> map = lastSeenByMapId.get(mapId);
@@ -37,13 +43,13 @@ public class ViewerTracker {
             }
             for (Map.Entry<UUID, Long> entry : map.entrySet()) {
                 if (now - entry.getValue() < VIEWER_TTL_MS) {
-                    viewers.add(entry.getKey());
+                    result.computeIfAbsent(entry.getKey(), k -> new HashSet<>()).add(mapId);
                 } else {
                     map.remove(entry.getKey(), entry.getValue());
                 }
             }
         }
-        return viewers;
+        return result;
     }
 
     public boolean toggleDebugViewer(UUID playerId) {

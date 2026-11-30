@@ -2,6 +2,7 @@ package fox.ryukkun_.vividmotion.storage;
 
 import org.xerial.snappy.SnappyInputStream;
 
+import java.io.BufferedInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,6 +31,13 @@ public class FrameChunkReader implements AutoCloseable {
     }
 
     public synchronized byte[][] readFrame(int frameIndex) throws IOException {
+        byte[][] tiles = new byte[tileCount][TILE_BYTES];
+        readFrameInto(frameIndex, tiles);
+        return tiles;
+    }
+
+    /** Reads {@code frameIndex} directly into caller-provided buffers to avoid per-frame allocations. */
+    public synchronized void readFrameInto(int frameIndex, byte[][] dst) throws IOException {
         int chunkIndex = frameIndex / FrameChunkWriter.CHUNK_FRAMES;
         int frameInChunk = frameIndex % FrameChunkWriter.CHUNK_FRAMES;
 
@@ -40,18 +48,16 @@ public class FrameChunkReader implements AutoCloseable {
             skipFully(currentStream, bytesToSkip);
         }
 
-        byte[][] tiles = new byte[tileCount][TILE_BYTES];
         for (int i = 0; i < tileCount; i++) {
-            readFully(currentStream, tiles[i]);
+            readFully(currentStream, dst[i]);
         }
         nextExpectedFrame = frameIndex + 1;
-        return tiles;
     }
 
     private void openChunk(int chunkIndex, int frameInChunk) throws IOException {
         close();
         Path path = FrameChunkWriter.chunkFile(screenDir, chunkIndex);
-        currentStream = new SnappyInputStream(Files.newInputStream(path));
+        currentStream = new SnappyInputStream(new BufferedInputStream(Files.newInputStream(path), 65536));
         currentChunk = chunkIndex;
         if (frameInChunk > 0) {
             skipFully(currentStream, (long) frameBytes * frameInChunk);

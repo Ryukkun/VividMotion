@@ -1,6 +1,7 @@
 package fox.ryukkun_.vividmotion.playback;
 
 import fox.ryukkun_.MapPacket;
+import fox.ryukkun_.vividmotion.config.PluginConfig;
 import fox.ryukkun_.vividmotion.platform.LocationUtil;
 import fox.ryukkun_.vividmotion.platform.MCVersion;
 import fox.ryukkun_.vividmotion.platform.PacketSender;
@@ -21,8 +22,10 @@ import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,25 +34,36 @@ public class PlaybackSession implements AutoCloseable {
     private static final int FULL_UPDATE_INTERVAL_SECONDS = 10;
 
     private final Plugin plugin;
+    private final PluginConfig config;
     private final Screen screen;
     private final ViewerTracker viewerTracker;
     private final FrameChunkReader reader;
-    private final DirtyRect[][] diffCache;
-    private final int fullUpdateIntervalFrames;
+    private final DirtyRect[][][] diffCache;
+    private final int staggeredTilesPerTick;
+
+    private final byte[][] bufferA;
+    private final byte[][] bufferB;
+    private boolean useBufferA = true;
+    private boolean hasPreviousFrame = false;
 
     private double frameCursor = 0.0;
-    private byte[][] lastFrame;
-    private Set<UUID> previousViewers = new HashSet<>();
-    private int ticksSinceFullUpdate = 0;
+    private Map<UUID, Set<Integer>> previousVisibleByViewer = Collections.emptyMap();
+    private int staggerCursor = 0;
 
-    public PlaybackSession(Plugin plugin, Screen screen, ViewerTracker viewerTracker) {
+    public PlaybackSession(Plugin plugin, PluginConfig config, Screen screen, ViewerTracker viewerTracker) {
         this.plugin = plugin;
+        this.config = config;
         this.screen = screen;
         this.viewerTracker = viewerTracker;
         ScreenMetadata meta = screen.getMetadata();
-        this.reader = new FrameChunkReader(screen.getDirectory(), meta.mapIds.length);
-        this.diffCache = new DirtyRect[Math.max(1, meta.frameCount)][];
-        this.fullUpdateIntervalFrames = Math.max(1, (int) Math.round(meta.effectiveFrameRate() * FULL_UPDATE_INTERVAL_SECONDS));
+        int tileCount = meta.mapIds.length;
+        this.reader = new FrameChunkReader(screen.getDirectory(), tileCount);
+        this.diffCache = new DirtyRect[Math.max(1, meta.frameCount)][][];
+        this.bufferA = new byte[tileCount][128 * 128];
+        this.bufferB = new byte[tileCount][128 * 128];
+
+        int fullCycleFrames = Math.max(1, (int) Math.round(meta.effectiveFrameRate() * FULL_UPDATE_INTERVAL_SECONDS));
+        this.staggeredTilesPerTick = Math.max(1, (tileCount + fullCycleFrames - 1) / fullCycleFrames);
     }
 
     public void tick() {
@@ -61,76 +75,167 @@ public class PlaybackSession implements AutoCloseable {
             return;
         }
 
-        Set<UUID> activeViewers = viewerTracker.getActiveViewers(meta.mapIds);
-        if (activeViewers.isEmpty()) {
-            // Pause I/O and diff calculation while nobody is watching this screen.
-            previousViewers = activeViewers;
+        Map<UUID, Set<Integer>> visibleByViewer = viewerTracker.getVisibleMapIdsByViewer(meta.mapIds);
+        if (visibleByViewer.isEmpty()) {
+            previousVisibleByViewer = Collections.emptyMap();
             return;
         }
 
         try {
             if (screen.isPausing()) {
-                tickPaused(meta, activeViewers);
+                tickPaused(meta, visibleByViewer);
             } else {
-                tickPlaying(meta, activeViewers);
+                tickPlaying(meta, visibleByViewer);
             }
-            previousViewers = activeViewers;
+            previousVisibleByViewer = visibleByViewer;
         } catch (IOException e) {
             plugin.getLogger().warning("Failed to read frame for screen '" + meta.name + "': " + e.getMessage());
         }
     }
 
-    private void tickPaused(ScreenMetadata meta, Set<UUID> activeViewers) throws IOException {
+    private void tickPaused(ScreenMetadata meta, Map<UUID, Set<Integer>> visibleByViewer) throws IOException {
         int currentIndex = normalizeFrameIndex((int) frameCursor, meta.frameCount);
         byte[][] frameTiles = null;
-        for (UUID uuid : activeViewers) {
-            if (!previousViewers.contains(uuid)) {
-                if (frameTiles == null) {
-                    frameTiles = reader.readFrame(currentIndex);
-                }
-                sendFullFrame(uuid, meta.mapIds, frameTiles);
+        List<PacketSender.CompiledPacket> fullPackets = null;
+
+        for (Map.Entry<UUID, Set<Integer>> entry : visibleByViewer.entrySet()) {
+            UUID uuid = entry.getKey();
+            Set<Integer> visibleIds = entry.getValue();
+            Set<Integer> prevIds = previousVisibleByViewer.getOrDefault(uuid, Collections.emptySet());
+            if (prevIds.containsAll(visibleIds)) {
+                continue;
             }
+            if (frameTiles == null) {
+                frameTiles = useBufferA ? bufferA : bufferB;
+                reader.readFrameInto(currentIndex, frameTiles);
+                fullPackets = compileFullPackets(meta.mapIds, frameTiles);
+            }
+            List<PacketSender.CompiledPacket> toSend = new ArrayList<>();
+            for (PacketSender.CompiledPacket pkt : fullPackets) {
+                if (visibleIds.contains(pkt.mapId) && !prevIds.contains(pkt.mapId)) {
+                    toSend.add(pkt);
+                }
+            }
+            sendCompiledToPlayer(uuid, toSend);
         }
     }
 
-    private void tickPlaying(ScreenMetadata meta, Set<UUID> activeViewers) throws IOException {
+    private void tickPlaying(ScreenMetadata meta, Map<UUID, Set<Integer>> visibleByViewer) throws IOException {
         double step = meta.videoFrameRate / meta.effectiveFrameRate();
         double nextCursor = frameCursor + step;
         if (nextCursor >= meta.frameCount) {
             nextCursor %= meta.frameCount;
         }
         int targetFrame = normalizeFrameIndex((int) nextCursor, meta.frameCount);
-        byte[][] pixelData = reader.readFrame(targetFrame);
+
+        byte[][] currentTiles = useBufferA ? bufferA : bufferB;
+        byte[][] previousTiles = useBufferA ? bufferB : bufferA;
+        reader.readFrameInto(targetFrame, currentTiles);
+        useBufferA = !useBufferA;
         frameCursor = nextCursor;
 
-        DirtyRect[] rects = diffCache[targetFrame];
-        if (rects == null && lastFrame != null) {
-            rects = FrameDiffCalculator.computeAll(lastFrame, pixelData);
+        DirtyRect[][] rects = diffCache[targetFrame];
+        if (rects == null && hasPreviousFrame) {
+            rects = FrameDiffCalculator.computeAll(previousTiles, currentTiles, config.getMinChangedPixels(), TRIM_PAYLOAD);
             diffCache[targetFrame] = rects;
         }
-        lastFrame = pixelData;
+        hasPreviousFrame = true;
 
         if (rects != null && !viewerTracker.getDebugViewers().isEmpty()) {
             showDebugParticles(rects, meta.mapIds);
         }
 
-        boolean forceFullUpdate = ticksSinceFullUpdate >= fullUpdateIntervalFrames;
-        if (forceFullUpdate) {
-            ticksSinceFullUpdate = 0;
-        } else {
-            ticksSinceFullUpdate++;
+        // Determine which tile indices receive a staggered full refresh this tick.
+        int tileCount = meta.mapIds.length;
+        boolean[] refreshTile = new boolean[tileCount];
+        for (int i = 0; i < staggeredTilesPerTick; i++) {
+            refreshTile[(staggerCursor + i) % tileCount] = true;
         }
+        staggerCursor = (staggerCursor + staggeredTilesPerTick) % tileCount;
 
-        List<MapPacket> sharedDiffPackets = null;
-        for (UUID uuid : activeViewers) {
-            if (!forceFullUpdate && rects != null && previousViewers.contains(uuid)) {
-                if (sharedDiffPackets == null) {
-                    sharedDiffPackets = buildDiffPackets(meta.mapIds, rects, pixelData);
+        // Pre-compile shared NMS packets once per frame, then filter per viewer.
+        Map<Integer, List<PacketSender.CompiledPacket>> diffPacketsByMapId = (rects != null)
+                ? compileDiffPacketsByMapId(meta.mapIds, rects, currentTiles)
+                : null;
+        Map<Integer, PacketSender.CompiledPacket> fullPacketByMapId = null;
+
+        for (Map.Entry<UUID, Set<Integer>> entry : visibleByViewer.entrySet()) {
+            UUID uuid = entry.getKey();
+            Set<Integer> visibleIds = entry.getValue();
+            Set<Integer> prevIds = previousVisibleByViewer.getOrDefault(uuid, Collections.emptySet());
+
+            List<PacketSender.CompiledPacket> out = new ArrayList<>();
+            for (int tileIdx = 0; tileIdx < tileCount; tileIdx++) {
+                int mapId = meta.mapIds[tileIdx];
+                if (!visibleIds.contains(mapId)) {
+                    continue;
                 }
-                sendPackets(uuid, sharedDiffPackets);
-            } else {
-                sendFullFrame(uuid, meta.mapIds, pixelData);
+                boolean needsFull = (diffPacketsByMapId == null) || refreshTile[tileIdx] || !prevIds.contains(mapId);
+                if (needsFull) {
+                    if (fullPacketByMapId == null) {
+                        fullPacketByMapId = compileFullPacketsMap(meta.mapIds, currentTiles);
+                    }
+                    out.add(fullPacketByMapId.get(mapId));
+                } else {
+                    List<PacketSender.CompiledPacket> tileDiffs = diffPacketsByMapId.get(mapId);
+                    if (tileDiffs != null && !tileDiffs.isEmpty()) {
+                        out.addAll(tileDiffs);
+                    }
+                }
             }
+            sendCompiledToPlayer(uuid, out);
+        }
+    }
+
+    private static Map<Integer, List<PacketSender.CompiledPacket>> compileDiffPacketsByMapId(
+            int[] mapIds,
+            DirtyRect[][] rectsByTile,
+            byte[][] pixelData
+    ) {
+        Map<Integer, List<PacketSender.CompiledPacket>> byMapId = new HashMap<>();
+        List<MapPacket> raw = new ArrayList<>();
+        for (int i = 0; i < rectsByTile.length; i++) {
+            DirtyRect[] tileRects = rectsByTile[i];
+            if (tileRects == null || tileRects.length == 0) {
+                continue;
+            }
+            for (DirtyRect rect : tileRects) {
+                MapPacket pkt = rect.toMapPacket(mapIds[i], pixelData[i], TRIM_PAYLOAD);
+                if (pkt != null) {
+                    raw.add(pkt);
+                }
+            }
+        }
+        for (PacketSender.CompiledPacket compiled : PacketSender.compilePackets(raw)) {
+            byMapId.computeIfAbsent(compiled.mapId, k -> new ArrayList<>(2)).add(compiled);
+        }
+        return byMapId;
+    }
+
+    private static List<PacketSender.CompiledPacket> compileFullPackets(int[] mapIds, byte[][] pixelData) {
+        List<MapPacket> raw = new ArrayList<>(mapIds.length);
+        for (int i = 0; i < mapIds.length; i++) {
+            raw.add(new MapPacket(mapIds[i], pixelData[i]));
+        }
+        return PacketSender.compilePackets(raw);
+    }
+
+    private static Map<Integer, PacketSender.CompiledPacket> compileFullPacketsMap(int[] mapIds, byte[][] pixelData) {
+        List<PacketSender.CompiledPacket> compiled = compileFullPackets(mapIds, pixelData);
+        Map<Integer, PacketSender.CompiledPacket> byMapId = new HashMap<>(compiled.size());
+        for (PacketSender.CompiledPacket pkt : compiled) {
+            byMapId.put(pkt.mapId, pkt);
+        }
+        return byMapId;
+    }
+
+    private static void sendCompiledToPlayer(UUID uuid, List<PacketSender.CompiledPacket> packets) {
+        if (packets.isEmpty()) {
+            return;
+        }
+        Player player = Bukkit.getPlayer(uuid);
+        if (player != null && player.isOnline()) {
+            PacketSender.sendCompiled(player, packets);
         }
     }
 
@@ -139,36 +244,7 @@ public class PlaybackSession implements AutoCloseable {
         return mod < 0 ? mod + frameCount : mod;
     }
 
-    private static List<MapPacket> buildDiffPackets(int[] mapIds, DirtyRect[] rects, byte[][] pixelData) {
-        List<MapPacket> packets = new ArrayList<>();
-        for (int i = 0; i < rects.length; i++) {
-            MapPacket pkt = rects[i].toMapPacket(mapIds[i], pixelData[i], TRIM_PAYLOAD);
-            if (pkt != null) {
-                packets.add(pkt);
-            }
-        }
-        return packets;
-    }
-
-    private static void sendFullFrame(UUID uuid, int[] mapIds, byte[][] pixelData) {
-        List<MapPacket> packets = new ArrayList<>(mapIds.length);
-        for (int i = 0; i < mapIds.length; i++) {
-            packets.add(new MapPacket(mapIds[i], pixelData[i]));
-        }
-        sendPackets(uuid, packets);
-    }
-
-    private static void sendPackets(UUID uuid, List<MapPacket> packets) {
-        if (packets.isEmpty()) {
-            return;
-        }
-        Player player = Bukkit.getPlayer(uuid);
-        if (player != null && player.isOnline()) {
-            PacketSender.sendPacket(player, packets);
-        }
-    }
-
-    private void showDebugParticles(DirtyRect[] rects, int[] mapIds) {
+    private void showDebugParticles(DirtyRect[][] rectsByTile, int[] mapIds) {
         List<UUID> targets = new ArrayList<>(viewerTracker.getDebugViewers());
         if (targets.isEmpty()) {
             return;
@@ -193,17 +269,22 @@ public class PlaybackSession implements AutoCloseable {
                         continue;
                     }
                     int tileIdx = findMapIndex(mapIds, mapId);
-                    if (tileIdx < 0 || tileIdx >= rects.length) {
+                    if (tileIdx < 0 || tileIdx >= rectsByTile.length) {
                         continue;
                     }
-                    DirtyRect rect = rects[tileIdx];
-                    if (rect.noChange) {
+                    DirtyRect[] tileRects = rectsByTile[tileIdx];
+                    if (tileRects == null || tileRects.length == 0) {
                         continue;
                     }
                     LocationUtil lu = new LocationUtil(itemFrame.getLocation(), itemFrame.getRotation());
-                    Location start = lu.clone().addLocalCoordinate(1.0 / 128 * (rect.startX - 64), -1.0 / 128 * (rect.startY - 64), 0.1);
-                    Location end = lu.clone().addLocalCoordinate(1.0 / 128 * (rect.endX - 64), -1.0 / 128 * (rect.endY - 64), 0.1);
-                    ParticleManager.spawnSquare(start, end, player, Particle.REDSTONE, 0, 255, 0);
+                    for (DirtyRect rect : tileRects) {
+                        if (rect.noChange) {
+                            continue;
+                        }
+                        Location start = lu.clone().addLocalCoordinate(1.0 / 128 * (rect.startX - 64), -1.0 / 128 * (rect.startY - 64), 0.1);
+                        Location end = lu.clone().addLocalCoordinate(1.0 / 128 * (rect.endX - 64), -1.0 / 128 * (rect.endY - 64), 0.1);
+                        ParticleManager.spawnSquare(start, end, player, Particle.REDSTONE, 0, 255, 0);
+                    }
                 }
             }
         });

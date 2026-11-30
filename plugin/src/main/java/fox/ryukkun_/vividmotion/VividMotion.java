@@ -71,7 +71,7 @@ public final class VividMotion extends JavaPlugin {
         }
 
         ViewerTracker viewerTracker = new ViewerTracker();
-        PlaybackScheduler playbackScheduler = new PlaybackScheduler(this, viewerTracker);
+        PlaybackScheduler playbackScheduler = new PlaybackScheduler(this, config, viewerTracker);
         ScreenPlacementService placementService = new ScreenPlacementService(this);
         this.importService = new ScreenImportService(
                 this, mapDataRoot, config, mapGetter, registry,

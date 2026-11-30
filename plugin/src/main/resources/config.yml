@@ -14,6 +14,12 @@ mapEncode: bayer
 # Black = 119, Invisible = 0, white = 34
 backgroundColor: 0
 
+# 1タイル(128x128)内でこのピクセル数以下の変化は圧縮ノイズとして無視（0で無効）
+minChangedPixels: 4
+
+# trueにするとインポート時に軽量ノイズ除去(hqdn3d)を適用し、静止シーンの通信量をさらに削減
+denoise: false
+
 # 外部 FFmpeg / FFprobe のコマンド名または実行ファイルパス
 ffmpegPath: ffmpeg
 ffprobePath: ffprobe

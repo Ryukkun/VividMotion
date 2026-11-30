@@ -23,6 +23,10 @@ public class DirtyRect {
         this.noChange = noChange;
     }
 
+    public int area() {
+        return noChange ? 0 : (endX + 1 - startX) * (endY + 1 - startY);
+    }
+
     public MapPacket toMapPacket(int mapId, byte[] tileColors, boolean trimPayload) {
         if (noChange) {
             return null;

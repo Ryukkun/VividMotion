@@ -118,6 +118,18 @@ public class ScreenImportService {
             CommandSender requester,
             Consumer<Screen> onPreparedOnMainThread
     ) {
+        importAsync(name, input, null, null, world, requester, onPreparedOnMainThread);
+    }
+
+    public void importAsync(
+            String name,
+            String input,
+            Integer maxTileWidth,
+            Integer maxTileHeight,
+            World world,
+            CommandSender requester,
+            Consumer<Screen> onPreparedOnMainThread
+    ) {
         MCLogger.sendMessage(requester, MCLogger.Level.Info, "スクリーン '" + name + "' の読み込みを開始します...");
         importExecutor.submit(() -> {
             FFmpegMediaSource source = null;
@@ -126,7 +138,9 @@ public class ScreenImportService {
                 final EncodeType encodeType = config.getEncodeType();
                 final byte bgColor = config.getBackgroundColor();
                 source = FFmpegMediaSource.open(
-                        input, targetFps, encodeType, palettePng, palette, config.getFfmpegPath(), config.getFfprobePath()
+                        input, targetFps, encodeType, palettePng, palette,
+                        maxTileWidth, maxTileHeight, config.isDenoiseEnabled(),
+                        config.getFfmpegPath(), config.getFfprobePath()
                 );
                 final FFmpegMediaSource openedSource = source;
                 final int width = openedSource.getWidth();
@@ -163,7 +177,8 @@ public class ScreenImportService {
 
                 Screen screen = screenFuture.join();
                 convertAndStore(screen, openedSource, targetFps, requester);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                plugin.getLogger().log(java.util.logging.Level.SEVERE, "Screen import failed for '" + name + "'", e);
                 MCLogger.syncSendMessage(plugin, requester, MCLogger.Level.Error, "読み込みに失敗しました: " + e.getMessage());
                 if (source != null) {
                     source.close();
@@ -340,9 +355,9 @@ public class ScreenImportService {
         Player player = (Player) requester;
         String text;
         if (total > 0) {
-            int expectedOut = Math.max(current, (int) Math.round(total * Math.min(1.0, targetFps / videoFps)));
+            int expectedOut = Math.max(current, total);
             int percent = Math.min(99, (int) Math.round(current * 100.0 / expectedOut));
-            text = ChatColor.AQUA + "変換中 [" + name + "]: " + ChatColor.WHITE + percent + "% (" + current + "フレーム)";
+            text = ChatColor.AQUA + "変換中 [" + name + "]: " + ChatColor.WHITE + percent + "% (" + current + "/" + expectedOut + "フレーム)";
         } else {
             text = ChatColor.AQUA + "変換中 [" + name + "]: " + ChatColor.WHITE + current + "フレーム処理済み";
         }
