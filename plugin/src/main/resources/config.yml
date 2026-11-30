@@ -14,8 +14,20 @@ mapEncode: bayer
 # Black = 119, Invisible = 0, white = 34
 backgroundColor: 0
 
+# インポート時に連続フレーム間の近い色(RGB距離)を前フレームへスナップしてチラつきと通信量を削減（0で無効）
+colorSnapThreshold: 18
+
 # 1タイル(128x128)内でこのピクセル数以下の変化は圧縮ノイズとして無視（0で無効）
 minChangedPixels: 4
+
+# 1フレーム・1プレイヤーあたりの送信上限バイト数（例: 131072 = 128KB/frame、0で無制限）
+maxBytesPerTickPerPlayer: 131072
+
+# スクリーンに背を向けているプレイヤーへの送信を停止する
+enableViewCulling: true
+
+# 距離に応じて遠距離プレイヤーの更新FPSを自動で間引く
+enableDistanceLod: true
 
 # trueにするとインポート時に軽量ノイズ除去(hqdn3d)を適用し、静止シーンの通信量をさらに削減
 denoise: false

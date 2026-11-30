@@ -11,7 +11,11 @@ public class PluginConfig {
     private static final double DEFAULT_FPS = 10.0;
     private static final EncodeType DEFAULT_ENCODE = EncodeType.BAYER;
     private static final byte DEFAULT_BACKGROUND = 0;
+    private static final int DEFAULT_COLOR_SNAP_THRESHOLD = 18;
     private static final int DEFAULT_MIN_CHANGED_PIXELS = 4;
+    private static final int DEFAULT_MAX_BYTES_PER_TICK = 131072;
+    private static final boolean DEFAULT_VIEW_CULLING = true;
+    private static final boolean DEFAULT_DISTANCE_LOD = true;
     private static final boolean DEFAULT_DENOISE = false;
     private static final String DEFAULT_FFMPEG_PATH = "ffmpeg";
     private static final String DEFAULT_FFPROBE_PATH = "ffprobe";
@@ -68,12 +72,72 @@ public class PluginConfig {
         save();
     }
 
+    public int getColorSnapThreshold() {
+        return Math.max(0, raw().getInt("colorSnapThreshold", DEFAULT_COLOR_SNAP_THRESHOLD));
+    }
+
+    public int getColorSnapThresholdSq() {
+        int threshold = getColorSnapThreshold();
+        return threshold * threshold;
+    }
+
+    public void setColorSnapThreshold(int threshold) {
+        if (threshold < 0) {
+            throw new IllegalArgumentException("colorSnapThreshold は 0 以上を指定してください。");
+        }
+        raw().set("colorSnapThreshold", threshold);
+        save();
+    }
+
     public int getMinChangedPixels() {
         return Math.max(0, raw().getInt("minChangedPixels", DEFAULT_MIN_CHANGED_PIXELS));
     }
 
+    public void setMinChangedPixels(int pixels) {
+        if (pixels < 0) {
+            throw new IllegalArgumentException("minChangedPixels は 0 以上を指定してください。");
+        }
+        raw().set("minChangedPixels", pixels);
+        save();
+    }
+
+    public int getMaxBytesPerTickPerPlayer() {
+        return Math.max(0, raw().getInt("maxBytesPerTickPerPlayer", DEFAULT_MAX_BYTES_PER_TICK));
+    }
+
+    public void setMaxBytesPerTickPerPlayer(int bytes) {
+        if (bytes < 0) {
+            throw new IllegalArgumentException("maxBytesPerTickPerPlayer は 0 以上を指定してください。");
+        }
+        raw().set("maxBytesPerTickPerPlayer", bytes);
+        save();
+    }
+
+    public boolean isViewCullingEnabled() {
+        return raw().getBoolean("enableViewCulling", DEFAULT_VIEW_CULLING);
+    }
+
+    public void setViewCullingEnabled(boolean enabled) {
+        raw().set("enableViewCulling", enabled);
+        save();
+    }
+
+    public boolean isDistanceLodEnabled() {
+        return raw().getBoolean("enableDistanceLod", DEFAULT_DISTANCE_LOD);
+    }
+
+    public void setDistanceLodEnabled(boolean enabled) {
+        raw().set("enableDistanceLod", enabled);
+        save();
+    }
+
     public boolean isDenoiseEnabled() {
         return raw().getBoolean("denoise", DEFAULT_DENOISE);
+    }
+
+    public void setDenoiseEnabled(boolean enabled) {
+        raw().set("denoise", enabled);
+        save();
     }
 
     public String getFfmpegPath() {

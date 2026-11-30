@@ -5,6 +5,7 @@ import fox.ryukkun_.vividmotion.platform.LocationUtil;
 import fox.ryukkun_.vividmotion.platform.MCLogger;
 import fox.ryukkun_.vividmotion.platform.MapManager;
 import fox.ryukkun_.vividmotion.platform.ScreenItemNBT;
+import fox.ryukkun_.vividmotion.playback.ViewerTracker;
 import fox.ryukkun_.vividmotion.screen.Screen;
 import fox.ryukkun_.vividmotion.screen.ScreenPlacementService;
 import fox.ryukkun_.vividmotion.screen.ScreenRegistry;
@@ -29,9 +30,11 @@ public class ScreenPlacementListener implements Listener {
     private static final Method SET_VISIBLE_METHOD = findItemFrameBooleanMethod("setVisible");
     private static final Method SET_FIXED_METHOD = findItemFrameBooleanMethod("setFixed");
     private final ScreenRegistry registry;
+    private final ViewerTracker viewerTracker;
 
-    public ScreenPlacementListener(ScreenRegistry registry) {
+    public ScreenPlacementListener(ScreenRegistry registry, ViewerTracker viewerTracker) {
         this.registry = registry;
+        this.viewerTracker = viewerTracker;
     }
 
     @EventHandler
@@ -90,8 +93,10 @@ public class ScreenPlacementListener implements Listener {
                     frame.setFacingDirection(frameFace, true);
                     spawned.add(frame);
                     applyRotation(frame, face.yaw, face.pitch);
-                    frame.setItem(MapManager.getNewMapItemNBT(meta.mapIds[idx++]).toItemStack());
+                    int mapId = meta.mapIds[idx++];
+                    frame.setItem(MapManager.getNewMapItemNBT(mapId).toItemStack());
                     applyFrameProtection(frame);
+                    viewerTracker.recordMapLocation(mapId, loc);
                 }
             }
         } catch (Throwable e) {

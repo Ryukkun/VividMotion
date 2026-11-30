@@ -28,7 +28,7 @@ public final class ParticleManager {
         locations.add(start);
         locations.add(finish);
 
-        double step = 0.8;
+        double step = 0.08;
         addAxisPoints(locations, start, finish, step,
                 Math.abs(start.getX() - finish.getX()) - step,
                 (start.getX() - finish.getX()) < 0 ? step : -step, 0, 0);

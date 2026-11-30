@@ -107,6 +107,35 @@ public class MinecraftPalette {
         return remap;
     }
 
+    /**
+     * Stabilizes temporal noise across consecutive frames by snapping pixels in {@code current}
+     * back to {@code previous} when their Euclidean RGB distance squared is within {@code maxDistSq}.
+     * Transparent pixels (index 0) are never snapped across opaque boundaries.
+     */
+    public void stabilizeFrame(byte[] previous, byte[] current, int maxDistSq) {
+        if (maxDistSq <= 0 || previous == null || previous.length != current.length) {
+            return;
+        }
+        for (int i = 0; i < current.length; i++) {
+            int p = previous[i] & 0xff;
+            int c = current[i] & 0xff;
+            if (p == c || p == 0 || c == 0) {
+                continue;
+            }
+            if (p > maxValidIndex || c > maxValidIndex) {
+                continue;
+            }
+            int pOff = p * 3;
+            int cOff = c * 3;
+            int dr = allColors[pOff] - allColors[cOff];
+            int dg = allColors[pOff + 1] - allColors[cOff + 1];
+            int db = allColors[pOff + 2] - allColors[cOff + 2];
+            if (dr * dr + dg * dg + db * db <= maxDistSq) {
+                current[i] = (byte) p;
+            }
+        }
+    }
+
     /** Finds the nearest opaque Minecraft map palette byte (index >= 4). */
     public byte findNearestOpaqueMapColor(int r, int g, int b) {
         int bestDist = Integer.MAX_VALUE;

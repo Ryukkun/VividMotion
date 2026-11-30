@@ -80,7 +80,7 @@ public final class VividMotion extends JavaPlugin {
         this.importService.loadExistingScreens();
 
         PluginManager pm = getServer().getPluginManager();
-        pm.registerEvents(new ScreenPlacementListener(registry), this);
+        pm.registerEvents(new ScreenPlacementListener(registry, viewerTracker), this);
         pm.registerEvents(new ScreenItemSelectListener(this, registry, placementService), this);
         pm.registerEvents(new ScreenBreakListener(registry), this);
         if (!MCVersion.isNewerThan(MCVersion.v1_16_R1)) {

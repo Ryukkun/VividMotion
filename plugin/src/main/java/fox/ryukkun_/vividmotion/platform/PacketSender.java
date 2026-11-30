@@ -36,10 +36,12 @@ public final class PacketSender {
 
     public static final class CompiledPacket {
         public final int mapId;
+        public final int payloadBytes;
         final Object nmsPacket;
 
-        CompiledPacket(int mapId, Object nmsPacket) {
+        CompiledPacket(int mapId, int payloadBytes, Object nmsPacket) {
             this.mapId = mapId;
+            this.payloadBytes = payloadBytes;
             this.nmsPacket = nmsPacket;
         }
     }
@@ -62,7 +64,8 @@ public final class PacketSender {
         for (MapPacket packet : packets) {
             Object nms = CONNECTION.createNmsPacket(packet);
             if (nms != null) {
-                compiled.add(new CompiledPacket(packet.mapId, nms));
+                int approxBytes = (packet.color != null ? packet.color.length : 0) + 25;
+                compiled.add(new CompiledPacket(packet.mapId, approxBytes, nms));
             }
         }
         return compiled;

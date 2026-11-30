@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 public class VividMotionCommand extends SubCommandRouter {
     private final PluginConfig config;
@@ -30,6 +32,12 @@ public class VividMotionCommand extends SubCommandRouter {
         register("fps", new FpsCommand());
         register("map-encode", new MapEncodeCommand());
         register("background", new BackgroundCommand());
+        register("color-snap", new ColorSnapCommand());
+        register("min-changed-pixels", new MinChangedPixelsCommand());
+        register("max-bytes", new MaxBytesCommand());
+        register("view-culling", new ToggleCommand("view-culling", "視線カリング（背を向けた人への送信停止）", config::isViewCullingEnabled, config::setViewCullingEnabled));
+        register("distance-lod", new ToggleCommand("distance-lod", "距離LOD（遠距離プレイヤーのFPS自動間引き）", config::isDistanceLodEnabled, config::setDistanceLodEnabled));
+        register("denoise", new ToggleCommand("denoise", "インポート時の軽量ノイズ除去(hqdn3d)", config::isDenoiseEnabled, config::setDenoiseEnabled));
         register("show-screen-updates", new ShowUpdatesCommand());
         register("reload", new ReloadCommand());
     }
@@ -171,6 +179,167 @@ public class VividMotionCommand extends SubCommandRouter {
 
         private int clampByte(int value) {
             return Math.max(0, Math.min(255, value));
+        }
+    }
+
+    private class ColorSnapCommand implements SubCommand {
+        @Override
+        public String usage() {
+            return "color-snap <0~255>";
+        }
+
+        @Override
+        public String description() {
+            return "インポート時の色差スナップ閾値を設定（0で無効）";
+        }
+
+        @Override
+        public boolean execute(CommandSender sender, String rootLabel, String[] args) {
+            if (args.length < 1) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Info, "現在の colorSnapThreshold: " + config.getColorSnapThreshold());
+                return true;
+            }
+            try {
+                int v = Integer.parseInt(args[0]);
+                config.setColorSnapThreshold(v);
+                MCLogger.sendMessage(sender, MCLogger.Level.Success, "colorSnapThreshold を " + v + (v == 0 ? " (無効)" : "") + " に設定しました。");
+            } catch (NumberFormatException e) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Error, "整数を入力してください。");
+            } catch (IllegalArgumentException e) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Error, e.getMessage());
+            }
+            return true;
+        }
+
+        @Override
+        public List<String> tabComplete(CommandSender sender, String[] args) {
+            return args.length == 1 ? Arrays.asList("0", "10", "18", "25") : Collections.emptyList();
+        }
+    }
+
+    private class MinChangedPixelsCommand implements SubCommand {
+        @Override
+        public String usage() {
+            return "min-changed-pixels <0~>";
+        }
+
+        @Override
+        public String description() {
+            return "ノイズとして無視する1タイルあたりの最小変化ピクセル数";
+        }
+
+        @Override
+        public boolean execute(CommandSender sender, String rootLabel, String[] args) {
+            if (args.length < 1) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Info, "現在の minChangedPixels: " + config.getMinChangedPixels());
+                return true;
+            }
+            try {
+                int v = Integer.parseInt(args[0]);
+                config.setMinChangedPixels(v);
+                MCLogger.sendMessage(sender, MCLogger.Level.Success, "minChangedPixels を " + v + (v == 0 ? " (無効)" : "px") + " に設定しました。");
+            } catch (NumberFormatException e) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Error, "整数を入力してください。");
+            } catch (IllegalArgumentException e) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Error, e.getMessage());
+            }
+            return true;
+        }
+
+        @Override
+        public List<String> tabComplete(CommandSender sender, String[] args) {
+            return args.length == 1 ? Arrays.asList("0", "4", "8", "16") : Collections.emptyList();
+        }
+    }
+
+    private class MaxBytesCommand implements SubCommand {
+        @Override
+        public String usage() {
+            return "max-bytes <bytes|128kb|0>";
+        }
+
+        @Override
+        public String description() {
+            return "1フレーム・1プレイヤーあたりの送信上限（0で無制限）";
+        }
+
+        @Override
+        public boolean execute(CommandSender sender, String rootLabel, String[] args) {
+            if (args.length < 1) {
+                int current = config.getMaxBytesPerTickPerPlayer();
+                MCLogger.sendMessage(sender, MCLogger.Level.Info,
+                        "現在の送信上限: " + (current == 0 ? "無制限 (0)" : current + " bytes (" + (current / 1024) + "KB)"));
+                return true;
+            }
+            try {
+                String raw = args[0].trim().toLowerCase();
+                int bytes;
+                if (raw.endsWith("kb")) {
+                    bytes = Integer.parseInt(raw.substring(0, raw.length() - 2)) * 1024;
+                } else {
+                    bytes = Integer.parseInt(raw);
+                }
+                config.setMaxBytesPerTickPerPlayer(bytes);
+                MCLogger.sendMessage(sender, MCLogger.Level.Success,
+                        "1フレームあたりの送信上限を " + (bytes == 0 ? "無制限 (0)" : bytes + " bytes (" + (bytes / 1024) + "KB)") + " に設定しました。");
+            } catch (NumberFormatException e) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Error, "数値または '128kb' の形式で入力してください。");
+            } catch (IllegalArgumentException e) {
+                MCLogger.sendMessage(sender, MCLogger.Level.Error, e.getMessage());
+            }
+            return true;
+        }
+
+        @Override
+        public List<String> tabComplete(CommandSender sender, String[] args) {
+            return args.length == 1 ? Arrays.asList("64kb", "128kb", "256kb", "0") : Collections.emptyList();
+        }
+    }
+
+    private class ToggleCommand implements SubCommand {
+        private final String name;
+        private final String desc;
+        private final BooleanSupplier getter;
+        private final Consumer<Boolean> setter;
+
+        ToggleCommand(String name, String desc, BooleanSupplier getter, Consumer<Boolean> setter) {
+            this.name = name;
+            this.desc = desc;
+            this.getter = getter;
+            this.setter = setter;
+        }
+
+        @Override
+        public String usage() {
+            return name + " [on|off]";
+        }
+
+        @Override
+        public String description() {
+            return desc;
+        }
+
+        @Override
+        public boolean execute(CommandSender sender, String rootLabel, String[] args) {
+            boolean next;
+            if (args.length == 0) {
+                next = !getter.getAsBoolean();
+            } else if ("on".equalsIgnoreCase(args[0]) || "true".equalsIgnoreCase(args[0])) {
+                next = true;
+            } else if ("off".equalsIgnoreCase(args[0]) || "false".equalsIgnoreCase(args[0])) {
+                next = false;
+            } else {
+                MCLogger.sendMessage(sender, MCLogger.Level.Error, "使い方: /" + rootLabel + " " + usage());
+                return true;
+            }
+            setter.accept(next);
+            MCLogger.sendMessage(sender, MCLogger.Level.Success, name + " >> " + (next ? "オン" : "オフ"));
+            return true;
+        }
+
+        @Override
+        public List<String> tabComplete(CommandSender sender, String[] args) {
+            return args.length == 1 ? Arrays.asList("on", "off") : Collections.emptyList();
         }
     }
 

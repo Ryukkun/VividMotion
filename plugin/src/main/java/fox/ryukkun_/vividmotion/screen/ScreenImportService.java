@@ -195,6 +195,8 @@ public class ScreenImportService {
     ) {
         ScreenMetadata meta = screen.getMetadata();
         double videoFps = source.getFrameRate();
+        int snapThresholdSq = config.getColorSnapThresholdSq();
+        byte[] previousEncoded = null;
         int frameCount = 0;
         long lastProgressNotify = 0L;
         int estimatedTotal = source.getEstimatedTotalFrames();
@@ -206,6 +208,10 @@ public class ScreenImportService {
                 if (encoded == null) {
                     break;
                 }
+                if (previousEncoded != null && snapThresholdSq > 0) {
+                    palette.stabilizeFrame(previousEncoded, encoded, snapThresholdSq);
+                }
+                previousEncoded = encoded;
 
                 byte[][] tiles = MapTileSplitter.split(
                         encoded, meta.width, meta.height, meta.mapWidth, meta.mapHeight, meta.backgroundColor
